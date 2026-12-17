@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "destination": "https://roof-sh8h.onrender.com/:path*",
+      "permanent": false
+    }
+  ]
+}
