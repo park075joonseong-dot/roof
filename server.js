@@ -5,7 +5,9 @@ import {execFile} from 'node:child_process'
 import {WebSocketServer} from 'ws'
 import {Match} from './game.js'
 const port=Number(process.env.PORT||3211)
-const wifi=!process.argv.includes('--local')&&Object.entries(os.networkInterfaces()).flatMap(([name,list])=>
+// Render (or PUBLIC_SERVER=1) runs one publicly reachable, long-lived game server.
+const cloud=process.env.RENDER==='true'||process.env.PUBLIC_SERVER==='1'
+const wifi=!cloud&&!process.argv.includes('--local')&&Object.entries(os.networkInterfaces()).flatMap(([name,list])=>
   list.filter(x=>x.family==='IPv4'&&!x.internal&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x.address))
   .map(x=>({name,ip:x.address,rank:/wi-?fi|wlan|무선/i.test(name)?0:/virtual|vpn|vethernet|docker|vmware/i.test(name)?2:1})))
   .sort((a,b)=>a.rank-b.rank).find(x=>x.rank<2)
@@ -36,11 +38,11 @@ for(const file of ['index.html','style.css','client.js','scene.js','three.module
 const game=new Match(), sockets=new WebSocketServer({noServer:true,maxPayload:1024})
 const send=(s,data)=>{if(s.readyState===1&&s.bufferedAmount<64000)s.send(JSON.stringify(data))}
 function error(s,msg){send(s,{error:msg})}
-sockets.on('connection',s=>{
+sockets.on('connection',(s,req)=>{
   s.live=true
   s.on('pong',()=>s.live=true)
   s.on('error',()=>{})
-  send(s,{link,hello:true})
+  send(s,{link:cloud?req.headers.origin:link,hello:true})
   s.on('message',raw=>{
     let m
     try{m=JSON.parse(raw.toString())}catch{return}
@@ -88,8 +90,11 @@ function serve(ip,listenPort=port){
     res.end(file)
   })
   server.on('upgrade',(req,s,h)=>{
-    if(req.url!=='/play'||req.headers.origin!=='http://'+req.headers.host||
-       ![ip+':'+listenPort,...(ip==='127.0.0.1'?['localhost:'+listenPort]:[])].includes(req.headers.host))return s.destroy()
+    const host=req.headers.host,origin=req.headers.origin
+    const sameOrigin=cloud
+      ?origin==='https://'+host||origin==='http://'+host
+      :origin==='http://'+host&&[ip+':'+listenPort,...(ip==='127.0.0.1'?['localhost:'+listenPort]:[])].includes(host)
+    if(req.url!=='/play'||!host||!sameOrigin)return s.destroy()
     sockets.handleUpgrade(req,s,h,ws=>sockets.emit('connection',ws,req))
   })
   server.on('error',e=>{
@@ -98,16 +103,20 @@ function serve(ip,listenPort=port){
   })
   server.listen(listenPort,ip,()=>{
     if(listenPort!==port)return
-    console.log(ip==='127.0.0.1'?'내 접속 주소  '+local:'친구 접속 주소  '+link)
+    console.log(cloud?'온라인 서버 포트  '+listenPort:ip==='127.0.0.1'?'내 접속 주소  '+local:'친구 접속 주소  '+link)
     if(ip==='127.0.0.1'&&autoOpen)openGame()
   })
 }
-if(wifi)serve(wifi.ip)
-else console.warn('Wi-Fi 주소를 찾지 못했습니다. 혼자 연습할 수 있습니다.')
-serve('127.0.0.1')
-// Older bookmarks share the main match. Test servers only use their own port.
-if(port===3211){
-  serve('127.0.0.1',3210)
-  if(wifi)serve(wifi.ip,3210)
+if(cloud){
+  serve('0.0.0.0')
+}else{
+  if(wifi)serve(wifi.ip)
+  else console.warn('Wi-Fi 주소를 찾지 못했습니다. 혼자 연습할 수 있습니다.')
+  serve('127.0.0.1')
+  // Older bookmarks share the main match. Test servers only use their own port.
+  if(port===3211){
+    serve('127.0.0.1',3210)
+    if(wifi)serve(wifi.ip,3210)
+  }
 }
 console.log('ROOF BUMP!  |  종료하려면 Ctrl+C')
