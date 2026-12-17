@@ -73,12 +73,13 @@ $('audio').onclick=()=>{
   $('audio').setAttribute('aria-label',muted?'효과음 켜기':'효과음 끄기');noise('click')
 }
 function connect(){
-  ws=new WebSocket('ws://'+location.host+'/play')
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play')
   ws.onmessage=e=>{
     const m=JSON.parse(e.data)
     if(m.hello){
       link=m.link||'';$('address').textContent=link||'로컬 연습 전용'
-      $('status').textContent=link?'Wi-Fi 연결됨':'내 컴퓨터'
+      $('status').textContent=link?(location.protocol==='https:'?'온라인 연결됨':'Wi-Fi 연결됨'):'내 컴퓨터'
+      $('inviteLabel').textContent=location.protocol==='https:'?'온라인 친구 초대':'같은 Wi-Fi 친구 초대'
       $('join').disabled=false;$('invite').hidden=!link
       if(joined)enter()
     }else if('count' in m){
